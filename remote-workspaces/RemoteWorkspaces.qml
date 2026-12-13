@@ -25,10 +25,12 @@ import qs.Ui
 //   modeCommand     "~/.local/bin/remote-pc-mode"  right-click on the glyph runs "<it> toggle"
 //   displayOutput   "RDISP"                  the PC's virtual output in display mode
 //
-// Two modes (thinkbook/bin/remote-pc-mode): "mirror" shows the PC's own
-// screen; "display" makes this laptop an extra monitor of the PC. Right-click
-// the glyph to switch. In display mode the numbers are the workspaces of the
-// PC's virtual output.
+// Modes (thinkbook/bin/remote-pc-mode), right-click the glyph to switch:
+// "mirror" (default) shows the PC's own screen on the "pc" workspace;
+// "shared" is for when the machines sit side by side: one mouse, keyboard and
+// clipboard for both, cursor crosses the screen edge (shared-desk).
+// "display" (not on the toggle) makes this laptop an extra monitor of the PC;
+// the numbers are then the workspaces of the PC's virtual output.
 //
 // One click = the PC switches workspace AND the ThinkBook jumps to the local
 // workspace showing the PC (only when the viewer window is actually there).
@@ -64,6 +66,7 @@ BarWidget {
   // ------------------------------------------------------------------- mode
   property string mode: "mirror"
   readonly property bool displayMode: root.mode === "display"
+  readonly property bool sharedMode: root.mode === "shared"
   readonly property string watchedMonitor: root.displayMode ? root.displayOutput : root.wantedMonitor
 
   FileView {
@@ -72,7 +75,7 @@ BarWidget {
     path: Quickshell.env("HOME") + "/.local/state/remote-pc-mode"
     watchChanges: true
     printErrors: false
-    onLoaded: { missing = false; root.mode = String(text()).trim() === "display" ? "display" : "mirror" }
+    onLoaded: { missing = false; var m = String(text()).trim(); root.mode = (m === "display" || m === "shared") ? m : "mirror" }
     onLoadFailed: { missing = true; root.mode = "mirror" }
     onFileChanged: reload()
   }
@@ -94,7 +97,7 @@ BarWidget {
 
   function toggleMode() {
     if (!root.modeCommand || modeToggler.running) return
-    root.mode = root.displayMode ? "mirror" : "display"   // optimistic; the file confirms
+    root.mode = root.mode === "mirror" ? "shared" : "mirror"   // optimistic; the file confirms
     modeToggler.command = [root.modeCommand, "toggle"]
     modeToggler.running = true
   }
@@ -272,7 +275,7 @@ BarWidget {
   readonly property bool hidden: !root.online && root.hideWhenOffline
 
   function iconTooltip() {
-    var hint = "\n" + strings.t(root.displayMode ? "tooltip.modeDisplay" : "tooltip.modeMirror")
+    var hint = "\n" + strings.t(root.sharedMode ? "tooltip.modeShared" : (root.displayMode ? "tooltip.modeDisplay" : "tooltip.modeMirror"))
     if (root.online) return strings.t("tooltip.online").arg(root.remoteMonitor || "?") + hint
     if (root.displayMode && root.problem === "monitor-not-found") return strings.t("tooltip.displayStarting") + hint
     if (root.problem === "hyprland-not-running") return strings.t("tooltip.noHyprland")
@@ -299,7 +302,8 @@ BarWidget {
     WidgetButton {
       bar: root.bar
       visible: root.showIcon || !root.online
-      text: root.displayMode ? "󰍺" : "󰍹"
+      text: root.sharedMode ? "󰍽" : (root.displayMode ? "󰍺" : "󰍹")
+      active: root.sharedMode
       dimmed: !root.online
       fixedWidth: root.vertical ? root.barSize : -1
       fixedHeight: root.barSize

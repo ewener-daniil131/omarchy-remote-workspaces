@@ -4,7 +4,8 @@
   "tooltip.noHyprland": "PC reachable, but Hyprland is not running",
   "tooltip.noMonitor": "PC monitor %1 not found",
   "tooltip.workspace": "Switch PC to workspace %1",
-  "tooltip.modeMirror": "Mode: PC screen mirror · right-click for second monitor",
+  "tooltip.modeMirror": "Mode: PC screen mirror · right-click for shared mouse and clipboard",
   "tooltip.modeDisplay": "Mode: PC second monitor · right-click for screen mirror",
-  "tooltip.displayStarting": "Creating the second monitor on the PC…"
+  "tooltip.displayStarting": "Creating the second monitor on the PC…",
+  "tooltip.modeShared": "Mode: shared mouse and clipboard (move the cursor off the screen edge) · right-click for screen mirror"
 }

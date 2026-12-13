@@ -16,7 +16,7 @@
 # Only one copy runs (flock). Stop it with:  pkill -f remote-pc-surface
 #
 # Mode (see remote-pc-mode): "mirror" streams the PC's own screen (:5900);
-# "display" makes this laptop an extra monitor of the PC (:5901). The mode is
+# "shared" streams nothing (shared mouse/keyboard/clipboard instead); "display" makes this laptop an extra monitor of the PC (:5901). The mode is
 # re-read before every connection; remote-pc-mode restarts the viewer when it
 # changes, and the loop then reconnects at once.
 #
@@ -43,7 +43,7 @@ fi
 # changed by) a Remmina you use for anything else.
 RDIR="$STATE/remote-pc-surface"
 MODE_CMD="$(dirname "$(readlink -f "$0")")/remote-pc-mode"
-mode() { [[ $(cat "$STATE/remote-pc-mode" 2>/dev/null) == display ]] && echo display || echo mirror; }
+mode() { case "$(cat "$STATE/remote-pc-mode" 2>/dev/null)" in display) echo display ;; shared) echo shared ;; *) echo mirror ;; esac; }
 
 mkdir -p "$STATE"
 exec 9>"$LOCK"
@@ -144,6 +144,8 @@ announced_down=0
 while true; do
   (( $(stat -c %s "$LOG" 2>/dev/null || echo 0) > 1048576 )) && : >"$LOG"
   m=$(mode)
+  # Shared mode: the machines sit side by side, nothing to stream. Idle.
+  if [[ $m == shared ]]; then sleep 2; delay=5; announced_down=0; continue; fi
   # Cheap reachability check first, so an offline PC costs one ssh attempt
   # per backoff step and nothing else. Also confirms wayvnc is listening.
   # Display mode: makes sure the PC's virtual monitor and its wayvnc are up.

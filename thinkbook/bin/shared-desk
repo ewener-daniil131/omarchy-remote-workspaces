@@ -1,0 +1,106 @@
+#!/bin/bash
+# shared-desk — one mouse, one keyboard and one clipboard for two machines
+# sitting side by side (lan-mouse + clipboard sync over ssh).
+#
+# Install this same script on both machines (~/.local/bin/shared-desk) and put
+# the other machine's ssh destination in ~/.config/shared-desk/peer.
+#
+#   shared-desk on | off | toggle | status    both machines at once
+#   shared-desk local on|off|status           this machine only (used via ssh)
+#   shared-desk clip-watch                    service: watch the clipboard
+#   shared-desk clip-recv <mime>              receive a clipboard from the peer
+#
+# "on" starts the user services lan-mouse.service and shared-clip.service
+# here and on the peer; "off" stops them. Neither starts at login.
+#
+# Clipboard: every change is sent to the peer (text, or an image as PNG).
+# The receiving side remembers a hash of what it got, so the copy it makes
+# isn't sent back. Content a password manager marks as secret is never sent.
+# Limit: 32 MiB.
+
+set -u
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/shared-desk"
+RUN="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/shared-desk"
+MAX=$((32 * 1024 * 1024))
+SSH_OPTS=(-T -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR
+          -o ControlMaster=auto -o "ControlPath=$HOME/.ssh/cm-shared-desk-%C" -o ControlPersist=300)
+SELF="$HOME/.local/bin/shared-desk"
+mkdir -p "$RUN"
+
+peer() { head -1 "$CONF/peer" 2>/dev/null; }
+
+wayland_env() {
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  if [[ -z ${WAYLAND_DISPLAY:-} ]]; then
+    WAYLAND_DISPLAY=$(ls -1 "$XDG_RUNTIME_DIR" | grep -E '^wayland-[0-9]+$' | head -1)
+    export WAYLAND_DISPLAY
+  fi
+}
+
+local_ctl() {
+  case "$1" in
+    on)     systemctl --user start lan-mouse.service shared-clip.service ;;
+    off)    systemctl --user stop shared-clip.service lan-mouse.service ;;
+    status) systemctl --user is-active --quiet lan-mouse.service && echo on || echo off ;;
+  esac
+}
+
+remote_ctl() {
+  local p; p=$(peer)
+  [[ -n $p ]] || { echo "no peer in $CONF/peer" >&2; return 1; }
+  ssh "${SSH_OPTS[@]}" -- "$p" "$SELF local $1"
+}
+
+hash_of() { sha256sum "$1" | cut -c1-64; }
+
+clip_push() {
+  local types mime tmp h
+  types=$(wl-paste --list-types 2>/dev/null) || return 0
+  grep -q '^x-kde-passwordManagerHint' <<<"$types" && return 0
+  if grep -q '^image/png$' <<<"$types"; then mime=image/png
+  elif grep -qE '^(text/plain;charset=utf-8|UTF8_STRING|text/plain|TEXT|STRING)$' <<<"$types"; then mime="text/plain;charset=utf-8"
+  else return 0
+  fi
+  tmp="$RUN/out"
+  wl-paste --no-newline --type "$mime" >"$tmp" 2>/dev/null || return 0
+  [[ -s $tmp ]] || return 0
+  (( $(stat -c %s "$tmp") <= MAX )) || return 0
+  h=$(hash_of "$tmp")
+  [[ $h == "$(cat "$RUN/last" 2>/dev/null)" ]] && return 0
+  echo "$h" >"$RUN/last"
+  ssh "${SSH_OPTS[@]}" -- "$(peer)" "$SELF clip-recv $(printf '%q' "$mime")" <"$tmp"
+}
+
+clip_recv() {
+  local mime="$1" tmp="$RUN/in"
+  [[ $mime == image/png || $mime == "text/plain;charset=utf-8" ]] || exit 64
+  head -c $((MAX + 1)) >"$tmp"
+  (( $(stat -c %s "$tmp") <= MAX )) || exit 1
+  hash_of "$tmp" >"$RUN/last"
+  wayland_env
+  # wl-copy stays behind to serve the clipboard: detach it from ssh's pipes.
+  wl-copy --type "$mime" <"$tmp" >/dev/null 2>&1
+}
+
+case "${1:-status}" in
+  on|off)
+    local_ctl "$1"; remote_ctl "$1" ;;
+  toggle)
+    if [[ $(local_ctl status) == on ]]; then "$0" off; else "$0" on; fi ;;
+  status)
+    local_ctl status ;;
+  local)
+    [[ ${2:-} =~ ^(on|off|status)$ ]] || exit 64
+    local_ctl "$2" ;;
+  clip-watch)
+    wayland_env
+    # wl-paste runs us on every clipboard change.
+    exec wl-paste --watch "$SELF" clip-push ;;
+  clip-push)
+    cat >/dev/null   # wl-paste hands the content on stdin; we read it ourselves by type
+    clip_push ;;
+  clip-recv)
+    clip_recv "${2:-}" ;;
+  *)
+    echo "usage: shared-desk on|off|toggle|status" >&2; exit 64 ;;
+esac

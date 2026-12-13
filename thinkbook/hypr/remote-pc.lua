@@ -38,13 +38,18 @@ local TIGERVNC = "^([Vv]ncviewer|TigerVNC)$"
 local TIGERVNC_SIZE = "1280 720"
 
 -- The viewer: on the PC workspace without stealing focus when it (re)connects,
--- floating at a fixed spot, nothing drawn around it.
+-- nothing drawn around it. Remmina is TILED: as the only window on a
+-- workspace with no gaps it fills exactly the space under the bar, and a tiled
+-- window gets no floating-window chrome. TigerVNC can't scale, so it floats
+-- at a fixed 1:1 size instead.
 local function viewer_rule(class, size)
+  local tiled = size == nil
   o.window(class, {
     workspace = "name:" .. PC_WORKSPACE .. " silent",
-    float = true,
+    float = not tiled,
+    tile = tiled or nil,
     size = size,
-    move = AREA_POS,
+    move = (not tiled) and AREA_POS or nil,
     border_size = 0,
     rounding = 0,
     no_anim = true,
@@ -59,7 +64,7 @@ local function viewer_rule(class, size)
   })
 end
 
-viewer_rule(REMMINA, AREA_SIZE)
+viewer_rule(REMMINA, nil)
 viewer_rule(TIGERVNC, TIGERVNC_SIZE)
 
 -- No gaps or borders on the PC workspace either.

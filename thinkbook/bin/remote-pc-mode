@@ -2,14 +2,17 @@
 # remote-pc-mode — how the PC appears on this laptop's "pc" workspace.
 #
 #   mirror   (default) the PC's own screen, streamed (wayvnc on the PC, :5900)
-#   display  this laptop is an extra monitor of the PC, as if plugged in over
+#   shared   the machines sit side by side: no stream; one mouse, keyboard and
+#            clipboard for both (shared-desk: lan-mouse + clipboard sync).
+#            Move the cursor off the screen edge to reach the other machine.
+#   display  (not on the toggle) this laptop is an extra monitor of the PC, as if plugged in over
 #            HDMI: the PC gets a virtual output sized to the space under the
 #            local bar, and only that output is streamed (:5901). Windows are
 #            moved onto it like onto any monitor.
 #
 #   remote-pc-mode                 print the current mode
-#   remote-pc-mode toggle          switch mirror <-> display
-#   remote-pc-mode set mirror|display
+#   remote-pc-mode toggle          switch mirror <-> shared (right-click in the bar)
+#   remote-pc-mode set mirror|shared|display
 #   remote-pc-mode pc up|down|status   (used by remote-pc-surface)
 #
 # The mode lives in $XDG_STATE_HOME/remote-pc-mode. Changing it restarts the
@@ -32,7 +35,7 @@ SSH_OPTS=(-T -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR)
 current() {
   local m
   m=$(cat "$MODE_FILE" 2>/dev/null)
-  [[ $m == display ]] && echo display || echo mirror
+  case "$m" in display|shared) echo "$m" ;; *) echo mirror ;; esac
 }
 
 # Size of the area under the local bar on the focused monitor, in physical
@@ -127,6 +130,12 @@ pc() {
   pc_agent | ssh "${SSH_OPTS[@]}" -- "$HOST" "$remote"
 }
 
+shared_desk() {
+  local sd; sd="$(dirname "$(readlink -f "$0")")/shared-desk"
+  [[ -x $sd ]] || sd=shared-desk
+  "$sd" "$1" >/dev/null 2>&1 &
+}
+
 restart_viewer() {
   pkill -f "remote-pc-surface/remote-pc.remmina" 2>/dev/null
   pkill -f "^vncviewer 127.0.0.1::" 2>/dev/null
@@ -140,13 +149,15 @@ set_mode() {
   echo "$new" >"$MODE_FILE"
   [[ $new == "$old" ]] && return 0
   if [[ $old == display ]]; then pc down >/dev/null 2>&1 & fi
+  if [[ $old == shared ]]; then shared_desk off; fi
+  if [[ $new == shared ]]; then shared_desk on; fi
   restart_viewer
 }
 
 case "${1:-}" in
   "")      current ;;
-  toggle)  [[ $(current) == display ]] && set_mode mirror || set_mode display ;;
-  set)     [[ ${2:-} =~ ^(mirror|display)$ ]] || { echo "usage: set mirror|display" >&2; exit 64; }
+  toggle)  [[ $(current) == mirror ]] && set_mode shared || set_mode mirror ;;
+  set)     [[ ${2:-} =~ ^(mirror|shared|display)$ ]] || { echo "usage: set mirror|shared|display" >&2; exit 64; }
            set_mode "$2" ;;
   pc)      case "${2:-}" in
              up)     read -r w h s < <(local_area); pc up "$w" "$h" "$s" ;;
