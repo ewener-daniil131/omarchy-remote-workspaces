@@ -180,7 +180,11 @@ How it works:
   after 2 minutes without a viewer, so no window gets stranded on a screen
   nobody sees.
 
-## Screen edge: the PC as a monitor next to the laptop
+## Screen edge: the PC as a monitor next to the laptop (off by default)
+
+Enable it with `REMOTE_PC_EDGE=left` in Hyprland's environment. When the two
+machines sit side by side, a shared mouse/keyboard tool such as lan-mouse is
+the better fit; this is for when the PC is far away.
 
 The PC stands to the **left** of the laptop's screen. Push the mouse against
 the left edge and hold it there for a moment (0.2 s): the PC slides in and the
@@ -194,8 +198,8 @@ just left of here".
 - After a switch there is a short pause (0.6 s) before the next one.
 - Left, not right, because Hyprland slides a named workspace in from the left;
   that way the motion matches the edge.
-- `REMOTE_PC_EDGE=right` (in Hyprland's environment) puts it on the right (the
-  slide then goes the other way), `REMOTE_PC_EDGE=off` disables it.
+- `REMOTE_PC_EDGE=right` puts it on the right (the slide then goes the other
+  way); unset or `off` disables it.
 - It's in `thinkbook/hypr/remote-pc.lua`: a 30 ms timer inside Hyprland reads
   the cursor position, no extra process.
 

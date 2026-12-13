@@ -118,8 +118,8 @@ hl.on("window.move_to_workspace", sync_soon)
 --
 -- Nothing happens while a mouse button is held (dragging a scrollbar or a
 -- window to the edge), or when the viewer isn't on the PC workspace.
--- REMOTE_PC_EDGE: "left" (default), "right" (motion won't match), or "off".
-local EDGE_SIDE = os.getenv("REMOTE_PC_EDGE") or "left"
+-- Off by default. REMOTE_PC_EDGE: "left", "right" (motion won't match), or "off".
+local EDGE_SIDE = os.getenv("REMOTE_PC_EDGE") or "off"
 local EDGE_TICK_MS = 30
 local EDGE_DWELL_MS = 200      -- how long to press against the edge
 local EDGE_COOLDOWN_MS = 600   -- no new switch right after one
