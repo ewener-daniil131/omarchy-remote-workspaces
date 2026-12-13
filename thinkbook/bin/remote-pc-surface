@@ -68,7 +68,7 @@ while true; do
     vncviewer "127.0.0.1::$LOCAL_PORT" \
       -FullScreen=1 -FullScreenMode=Current -FullscreenSystemKeys=1 \
       -RemoteResize=0 -ReconnectOnError=0 -AlertOnFatalError=0 \
-      -SecurityTypes=None -Shared=1 -MenuKey=F8 \
+      -SecurityTypes=None -Shared=1 \
       >>"$LOG" 2>&1 &
     viewer_pid=$!
     # Whichever ends first ends the session.
