@@ -62,6 +62,7 @@ omarchy plugin validate ~/.config/omarchy/plugins/remote-workspaces
 
 # 2. Surface supervisor
 install -m 755 $S/thinkbook/bin/remote-pc-surface ~/.local/bin/remote-pc-surface
+install -m 755 $S/thinkbook/bin/remote-pc-mode    ~/.local/bin/remote-pc-mode
 
 # 3. Hyprland rules, escape key and pass-through submap
 cp $S/thinkbook/hypr/remote-pc.lua ~/.config/hypr/remote-pc.lua
@@ -140,6 +141,44 @@ line.
     disappears. The keyboard can't get stuck on an empty workspace.
 - `pc` is a *named* workspace. It doesn't take one of the ThinkBook's 1–10
   slots, and Omarchy's own workspace row and monitor-block logic ignore it.
+
+## Two modes: mirror and second monitor
+
+Right-click the monitor glyph in the bar to switch.
+
+| Mode | Glyph | What you see on the laptop's `pc` workspace |
+|------|-------|---------------------------------------------|
+| **mirror** (default) | 󰍹 | The PC's own screen. |
+| **display** | 󰍺 | An *extra* monitor of the PC, as if the laptop were plugged in over HDMI. |
+
+In display mode the PC gets a virtual output (`RDISP`), sized to the space
+under the laptop's bar at the laptop's scale, so the picture is 1:1 and sharp.
+It sits to the right of the PC's monitors. Move windows onto it the way you
+would onto any monitor (drag them, or the usual move-to-monitor keys), and work
+with them from the laptop: mouse, keyboard and Super shortcuts all go to the
+PC. The numbers in the bar then show the workspaces of that virtual output.
+
+From a terminal:
+
+```bash
+remote-pc-mode                 # print the current mode
+remote-pc-mode toggle          # mirror <-> display
+remote-pc-mode set display     # or: set mirror
+```
+
+How it works:
+
+- The mode is stored in `~/.local/state/remote-pc-mode`. Changing it restarts
+  the viewer; `remote-pc-surface` reconnects the new way right away.
+- Display mode, on the PC: `hyprctl output create headless RDISP`, then a
+  second `wayvnc` that captures only that output, on `127.0.0.1:5901`
+  (reached through the same ssh tunnel). Nothing is installed on the PC; the
+  PC part is streamed over ssh, like the bar agent.
+- Back to mirror: the second `wayvnc` stops and the virtual output is removed.
+  Its windows move to the PC's real monitors.
+- If the laptop just goes away, the PC removes the virtual output by itself
+  after 2 minutes without a viewer, so no window gets stranded on a screen
+  nobody sees.
 
 ## How the bar widget works
 
@@ -240,6 +279,7 @@ bash $P/remote-ws switch ewener@vivobook.lan 13 HDMI-A-1  # switch PC HDMI to it
 | `remote-workspaces/remote-ws-agent.sh` | PC (piped via ssh) | State snapshot, event stream, switch |
 | `remote-workspaces/i18n/{en,ru}.json` | ThinkBook | Tooltip strings |
 | `thinkbook/bin/remote-pc-surface` | ThinkBook | Tunnel + chromeless viewer supervisor with backoff |
+| `thinkbook/bin/remote-pc-mode` | ThinkBook | Mirror / second-monitor switch; sets up the PC's virtual output |
 | `thinkbook/hypr/remote-pc.lua` | ThinkBook | Window/workspace rules, pass-through submap, CTRL+ALT+ESC escape |
 
 ## Feasibility: several PC workspaces live at once (not set up)

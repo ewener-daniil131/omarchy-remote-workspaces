@@ -1,0 +1,158 @@
+#!/bin/bash
+# remote-pc-mode — how the PC appears on this laptop's "pc" workspace.
+#
+#   mirror   (default) the PC's own screen, streamed (wayvnc on the PC, :5900)
+#   display  this laptop is an extra monitor of the PC, as if plugged in over
+#            HDMI: the PC gets a virtual output sized to the space under the
+#            local bar, and only that output is streamed (:5901). Windows are
+#            moved onto it like onto any monitor.
+#
+#   remote-pc-mode                 print the current mode
+#   remote-pc-mode toggle          switch mirror <-> display
+#   remote-pc-mode set mirror|display
+#   remote-pc-mode pc up|down|status   (used by remote-pc-surface)
+#
+# The mode lives in $XDG_STATE_HOME/remote-pc-mode. Changing it restarts the
+# viewer of remote-pc-surface, which then connects the new way. Leaving
+# display mode removes the PC's virtual output (its windows move back to the
+# PC's real monitors). The PC also removes it by itself if nobody has watched
+# it for 2 minutes, so a laptop that just leaves can't strand windows there.
+#
+# Nothing is installed on the PC: the PC part is streamed over ssh stdin.
+# Env: REMOTE_PC_HOST (ewener@vivobook.lan), REMOTE_PC_OUTPUT (RDISP)
+
+set -u
+
+HOST="${REMOTE_PC_HOST:-ewener@vivobook.lan}"
+OUTPUT="${REMOTE_PC_OUTPUT:-RDISP}"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
+MODE_FILE="$STATE/remote-pc-mode"
+SSH_OPTS=(-T -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR)
+
+current() {
+  local m
+  m=$(cat "$MODE_FILE" 2>/dev/null)
+  [[ $m == display ]] && echo display || echo mirror
+}
+
+# Size of the area under the local bar on the focused monitor, in physical
+# pixels, plus the monitor's scale: "W H SCALE".
+local_area() {
+  hyprctl -j monitors 2>/dev/null | jq -r '
+    first(.[] | select(.focused)) as $m
+    | ($m.reserved // [0,0,0,0]) as $r
+    | [ ($m.width  - (($r[0] + $r[2]) * $m.scale) | floor),
+        ($m.height - (($r[1] + $r[3]) * $m.scale) | floor),
+        $m.scale ] | map(tostring) | join(" ")'
+}
+
+pc_agent() {
+# Wrapped in main(): bash -s reads the script from stdin as it goes, so the
+# whole function must be read before it swaps stdin for /dev/null.
+cat <<'AGENT'
+main() {
+set -u
+exec </dev/null
+cmd="$1"; out="$2"; w="${3:-}"; h="${4:-}"; s="${5:-}"
+[[ $out =~ ^[A-Za-z0-9_-]{1,16}$ ]] || exit 64
+rt="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+sig=""
+for d in $(ls -1dt "$rt"/hypr/*/ 2>/dev/null); do
+  [[ -S $d/.socket.sock ]] && { sig=$(basename "$d"); break; }
+done
+[[ -n $sig ]] || { echo "hyprland-not-running"; exit 2; }
+export HYPRLAND_INSTANCE_SIGNATURE="$sig" XDG_RUNTIME_DIR="$rt"
+if [[ -z ${WAYLAND_DISPLAY:-} ]]; then
+  WAYLAND_DISPLAY=$(ls -1 "$rt" | grep -E '^wayland-[0-9]+$' | head -1)
+  export WAYLAND_DISPLAY
+fi
+sock="$rt/wayvnc-$out.sock"
+
+have_output() { hyprctl -j monitors all | jq -e --arg o "$out" 'any(.[]; .name == $o)' >/dev/null; }
+listening() { ss -Hltn 'sport = :5901' | grep -q .; }
+
+down() {
+  pkill -f "^wayvnc -o $out " 2>/dev/null
+  pkill -f "remote-pc-display-watchdog $out" 2>/dev/null
+  have_output && hyprctl output remove "$out" >/dev/null
+  echo down
+}
+
+case "$cmd" in
+  status)
+    have_output && listening && echo up || echo down ;;
+  down)
+    down ;;
+  up)
+    [[ $w =~ ^[0-9]{3,5}$ && $h =~ ^[0-9]{3,5}$ && $s =~ ^[0-9]+(\.[0-9]+)?$ ]] || exit 64
+    have_output || hyprctl output create headless "$out" >/dev/null
+    for _ in $(seq 20); do have_output && break; sleep 0.1; done
+    # Right of everything else, sized and scaled like the laptop's free area.
+    x=$(hyprctl -j monitors | jq --arg o "$out" '[.[] | select(.name != $o) | .x + (.width / .scale)] | max // 0 | ceil')
+    cur=$(hyprctl -j monitors | jq -r --arg o "$out" 'first(.[] | select(.name == $o)) | "\(.width)x\(.height)@\(.scale)"')
+    if [[ $cur != "${w}x${h}@${s}" ]]; then
+      hyprctl eval "hl.monitor({ output = \"$out\", mode = \"${w}x${h}@60\", position = \"${x}x0\", scale = $s })" >/dev/null
+    fi
+    if ! listening; then
+      setsid wayvnc -o "$out" -S "$sock" -r 127.0.0.1 5901 >/dev/null 2>&1 &
+      for _ in $(seq 30); do listening && break; sleep 0.1; done
+    fi
+    # Watchdog: drop the virtual output after 2 minutes without a viewer.
+    if ! pgrep -f "remote-pc-display-watchdog $out" >/dev/null; then
+      setsid bash -c '
+        out="$1"; sock="$2"; idle=0
+        while sleep 30; do
+          hyprctl -j monitors all | jq -e --arg o "$out" "any(.[]; .name == \$o)" >/dev/null || exit 0
+          n=$(wayvncctl -S "$sock" -j client-list 2>/dev/null | jq length 2>/dev/null || echo 0)
+          if [[ ${n:-0} -gt 0 ]]; then idle=0; else idle=$((idle + 1)); fi
+          if (( idle >= 4 )); then
+            pkill -f "^wayvnc -o $out "
+            hyprctl output remove "$out" >/dev/null
+            exit 0
+          fi
+        done' remote-pc-display-watchdog "$out" "$sock" >/dev/null 2>&1 &
+    fi
+    listening && echo up || { echo "wayvnc-failed"; exit 1; } ;;
+  *) exit 64 ;;
+esac
+}
+main "$@"
+AGENT
+}
+
+pc() {
+  local sub="$1"; shift
+  local remote
+  remote="bash -s -- $(printf '%q ' "$sub" "$OUTPUT" "$@")"
+  pc_agent | ssh "${SSH_OPTS[@]}" -- "$HOST" "$remote"
+}
+
+restart_viewer() {
+  pkill -f "remote-pc-surface/remote-pc.remmina" 2>/dev/null
+  pkill -f "^vncviewer 127.0.0.1::" 2>/dev/null
+  return 0
+}
+
+set_mode() {
+  local new="$1" old
+  old=$(current)
+  mkdir -p "$STATE"
+  echo "$new" >"$MODE_FILE"
+  [[ $new == "$old" ]] && return 0
+  if [[ $old == display ]]; then pc down >/dev/null 2>&1 & fi
+  restart_viewer
+}
+
+case "${1:-}" in
+  "")      current ;;
+  toggle)  [[ $(current) == display ]] && set_mode mirror || set_mode display ;;
+  set)     [[ ${2:-} =~ ^(mirror|display)$ ]] || { echo "usage: set mirror|display" >&2; exit 64; }
+           set_mode "$2" ;;
+  pc)      case "${2:-}" in
+             up)     read -r w h s < <(local_area); pc up "$w" "$h" "$s" ;;
+             down)   pc down ;;
+             status) pc status ;;
+             *) echo "usage: pc up|down|status" >&2; exit 64 ;;
+           esac ;;
+  *) echo "usage: remote-pc-mode [toggle | set mirror|display | pc up|down|status]" >&2; exit 64 ;;
+esac

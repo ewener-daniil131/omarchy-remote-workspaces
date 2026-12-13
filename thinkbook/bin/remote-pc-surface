@@ -15,6 +15,11 @@
 #
 # Only one copy runs (flock). Stop it with:  pkill -f remote-pc-surface
 #
+# Mode (see remote-pc-mode): "mirror" streams the PC's own screen (:5900);
+# "display" makes this laptop an extra monitor of the PC (:5901). The mode is
+# re-read before every connection; remote-pc-mode restarts the viewer when it
+# changes, and the loop then reconnects at once.
+#
 # Env overrides: REMOTE_PC_HOST (ewener@vivobook.lan), REMOTE_PC_PORT (5907),
 #   REMOTE_PC_VIEWER (auto | remmina | vncviewer; auto = remmina if installed)
 
@@ -37,6 +42,8 @@ fi
 # Remmina gets its own config dir, so its settings here never touch (or get
 # changed by) a Remmina you use for anything else.
 RDIR="$STATE/remote-pc-surface"
+MODE_CMD="$(dirname "$(readlink -f "$0")")/remote-pc-mode"
+mode() { [[ $(cat "$STATE/remote-pc-mode" 2>/dev/null) == display ]] && echo display || echo mirror; }
 
 mkdir -p "$STATE"
 exec 9>"$LOCK"
@@ -136,10 +143,19 @@ delay=5
 announced_down=0
 while true; do
   (( $(stat -c %s "$LOG" 2>/dev/null || echo 0) > 1048576 )) && : >"$LOG"
+  m=$(mode)
   # Cheap reachability check first, so an offline PC costs one ssh attempt
   # per backoff step and nothing else. Also confirms wayvnc is listening.
-  if ! ssh "${SSH_OPTS[@]}" "$HOST" 'ss -Hltn "sport = :5900" | grep -q .' 2>/dev/null; then
-    (( announced_down )) || log "PC or its wayvnc unreachable; retrying with backoff"
+  # Display mode: makes sure the PC's virtual monitor and its wayvnc are up.
+  if [[ $m == display ]]; then
+    remote_port=5901
+    REMOTE_PC_HOST="$HOST" "$MODE_CMD" pc up >>"$LOG" 2>&1; ok=$?
+  else
+    remote_port=5900
+    ssh "${SSH_OPTS[@]}" "$HOST" 'ss -Hltn "sport = :5900" | grep -q .' 2>/dev/null; ok=$?
+  fi
+  if (( ok != 0 )); then
+    (( announced_down )) || log "PC or its wayvnc unreachable ($m); retrying with backoff"
     announced_down=1
     sleep "$delay"
     delay=$(( delay * 2 > 60 ? 60 : delay * 2 ))
@@ -147,12 +163,12 @@ while true; do
   fi
   announced_down=0
 
-  ssh "${SSH_OPTS[@]}" -N -L "127.0.0.1:$LOCAL_PORT:127.0.0.1:5900" "$HOST" 2>>"$LOG" &
+  ssh "${SSH_OPTS[@]}" -N -L "127.0.0.1:$LOCAL_PORT:127.0.0.1:$remote_port" "$HOST" 2>>"$LOG" &
   tunnel_pid=$!
   for _ in $(seq 50); do port_open && break; kill -0 "$tunnel_pid" 2>/dev/null || break; sleep 0.1; done
 
   if port_open; then
-    log "connected; starting $VIEWER"
+    log "connected ($m); starting $VIEWER"
     started=$SECONDS
     # Windowed (NOT fullscreen): hypr/remote-pc.lua floats it under the
     # ThinkBook bar, so the bar stays visible. Key routing to the PC (Super
@@ -162,6 +178,8 @@ while true; do
     wait -n "$viewer_pid" "$tunnel_pid" 2>/dev/null
     log "session ended after $(( SECONDS - started )) s"
     (( SECONDS - started >= 60 )) && delay=5
+    # Mode switched: reconnect the new way right away.
+    if [[ $(mode) != "$m" ]]; then cleanup; tunnel_pid=""; viewer_pid=""; delay=5; continue; fi
   else
     log "tunnel did not come up"
   fi

@@ -3,5 +3,8 @@
   "tooltip.offline": "PC offline — retrying (click to retry now)",
   "tooltip.noHyprland": "PC reachable, but Hyprland is not running",
   "tooltip.noMonitor": "PC monitor %1 not found",
-  "tooltip.workspace": "Switch PC to workspace %1"
+  "tooltip.workspace": "Switch PC to workspace %1",
+  "tooltip.modeMirror": "Mode: PC screen mirror · right-click for second monitor",
+  "tooltip.modeDisplay": "Mode: PC second monitor · right-click for screen mirror",
+  "tooltip.displayStarting": "Creating the second monitor on the PC…"
 }

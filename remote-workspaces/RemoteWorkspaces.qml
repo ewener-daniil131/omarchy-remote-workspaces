@@ -22,6 +22,13 @@ import qs.Ui
 //   showIcon        true                     monitor glyph in front of the numbers
 //   localWorkspace  "pc"                     local named workspace holding the VNC surface
 //   jumpOnClick     true                     a click also brings that workspace up
+//   modeCommand     "~/.local/bin/remote-pc-mode"  right-click on the glyph runs "<it> toggle"
+//   displayOutput   "RDISP"                  the PC's virtual output in display mode
+//
+// Two modes (thinkbook/bin/remote-pc-mode): "mirror" shows the PC's own
+// screen; "display" makes this laptop an extra monitor of the PC. Right-click
+// the glyph to switch. In display mode the numbers are the workspaces of the
+// PC's virtual output.
 //
 // One click = the PC switches workspace AND the ThinkBook jumps to the local
 // workspace showing the PC (only when the viewer window is actually there).
@@ -45,6 +52,52 @@ BarWidget {
     return /^[A-Za-z0-9_-]{1,32}$/.test(value) ? value : ""
   }
   readonly property bool jumpOnClick: root.setting("jumpOnClick", true) !== false
+  readonly property string modeCommand: {
+    var value = String(root.setting("modeCommand", Quickshell.env("HOME") + "/.local/bin/remote-pc-mode"))
+    return /^\/[A-Za-z0-9._\/-]{1,255}$/.test(value) ? value : ""
+  }
+  readonly property string displayOutput: {
+    var value = String(root.setting("displayOutput", "RDISP"))
+    return /^[A-Za-z0-9_-]{1,16}$/.test(value) ? value : "RDISP"
+  }
+
+  // ------------------------------------------------------------------- mode
+  property string mode: "mirror"
+  readonly property bool displayMode: root.mode === "display"
+  readonly property string watchedMonitor: root.displayMode ? root.displayOutput : root.wantedMonitor
+
+  FileView {
+    id: modeFile
+    property bool missing: true
+    path: Quickshell.env("HOME") + "/.local/state/remote-pc-mode"
+    watchChanges: true
+    printErrors: false
+    onLoaded: { missing = false; root.mode = String(text()).trim() === "display" ? "display" : "mirror" }
+    onLoadFailed: { missing = true; root.mode = "mirror" }
+    onFileChanged: reload()
+  }
+
+  // A file that doesn't exist yet can't be watched: poll until it appears.
+  Timer {
+    interval: 5000
+    repeat: true
+    running: modeFile.missing
+    onTriggered: modeFile.reload()
+  }
+
+  Process {
+    id: modeToggler
+    stdout: StdioCollector {}
+    stderr: StdioCollector {}
+    onExited: modeFile.reload()
+  }
+
+  function toggleMode() {
+    if (!root.modeCommand || modeToggler.running) return
+    root.mode = root.displayMode ? "mirror" : "display"   // optimistic; the file confirms
+    modeToggler.command = [root.modeCommand, "toggle"]
+    modeToggler.running = true
+  }
 
   // The local workspace with the VNC surface, if it exists and holds a window.
   function surfaceWorkspace() {
@@ -128,7 +181,7 @@ BarWidget {
   function startWatch() {
     if (!root.host || watcher.running) return
     root.lastLine = Date.now()
-    watcher.command = ["bash", root.script, "watch", root.host, root.wantedMonitor]
+    watcher.command = ["bash", root.script, "watch", root.host, root.watchedMonitor]
     watcher.running = true
   }
 
@@ -178,7 +231,7 @@ BarWidget {
   }
 
   onHostChanged: root.restartWatch()
-  onWantedMonitorChanged: root.restartWatch()
+  onWatchedMonitorChanged: root.restartWatch()
   Component.onCompleted: root.startWatch()
   Component.onDestruction: {
     root.stopping = true
@@ -196,7 +249,7 @@ BarWidget {
       root.queuedSwitch = id
       return
     }
-    switcher.command = ["bash", root.script, "switch", root.host, String(id), root.remoteMonitor || root.wantedMonitor]
+    switcher.command = ["bash", root.script, "switch", root.host, String(id), root.remoteMonitor || root.watchedMonitor]
     switcher.running = true
   }
 
@@ -219,7 +272,9 @@ BarWidget {
   readonly property bool hidden: !root.online && root.hideWhenOffline
 
   function iconTooltip() {
-    if (root.online) return strings.t("tooltip.online").arg(root.remoteMonitor || "?")
+    var hint = "\n" + strings.t(root.displayMode ? "tooltip.modeDisplay" : "tooltip.modeMirror")
+    if (root.online) return strings.t("tooltip.online").arg(root.remoteMonitor || "?") + hint
+    if (root.displayMode && root.problem === "monitor-not-found") return strings.t("tooltip.displayStarting") + hint
     if (root.problem === "hyprland-not-running") return strings.t("tooltip.noHyprland")
     if (root.problem === "monitor-not-found") return strings.t("tooltip.noMonitor").arg(root.wantedMonitor || "?")
     return strings.t("tooltip.offline")
@@ -244,12 +299,13 @@ BarWidget {
     WidgetButton {
       bar: root.bar
       visible: root.showIcon || !root.online
-      text: "󰍹"
+      text: root.displayMode ? "󰍺" : "󰍹"
       dimmed: !root.online
       fixedWidth: root.vertical ? root.barSize : -1
       fixedHeight: root.barSize
       tooltipText: root.iconTooltip()
-      onPressed: function() {
+      onPressed: function(button) {
+        if (button === Qt.RightButton) { root.toggleMode(); return }
         if (root.online) root.jumpToSurface()
         else root.restartWatch()
       }
