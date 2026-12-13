@@ -1,0 +1,42 @@
+#!/bin/bash
+# remote-ws — local side, run by the bar widget on the ThinkBook.
+#
+#   remote-ws watch  <user@host> [monitor]
+#   remote-ws switch <user@host> <workspace-id> [monitor]
+#   remote-ws state  <user@host> [monitor]
+#
+# Streams remote-ws-agent.sh to the PC over ssh stdin, so nothing has to be
+# installed on the PC. All calls share one multiplexed ssh connection
+# (ControlMaster), so a click reuses the watch stream's connection instead of
+# doing a fresh handshake. Dead links are noticed within ~15 s
+# (ServerAliveInterval 5 x CountMax 2) and a down host fails in <= 5 s.
+
+set -u
+mode="${1:-}"
+host="${2:-}"
+shift 2 2>/dev/null || { echo "usage: remote-ws watch|state|switch <user@host> [args]" >&2; exit 64; }
+
+[[ $mode =~ ^(watch|state|switch)$ ]] || { echo "bad mode" >&2; exit 64; }
+[[ $host =~ ^[A-Za-z0-9_][A-Za-z0-9._@-]{0,127}$ ]] || { echo "bad host" >&2; exit 64; }
+for arg in "$@"; do
+  [[ $arg =~ ^[A-Za-z0-9._-]{0,32}$ ]] || { echo "bad argument" >&2; exit 64; }
+done
+
+here=$(dirname "$(readlink -f "$0")")
+agent="$here/remote-ws-agent.sh"
+mkdir -p "$HOME/.ssh" 2>/dev/null
+
+# The remote command line is parsed by the PC's shell; every argument was
+# checked against a safe character set above, and is quoted anyway.
+remote="bash -s -- $(printf '%q ' "$mode" "$@")"
+
+exec ssh -T \
+  -o BatchMode=yes \
+  -o ConnectTimeout=5 \
+  -o ServerAliveInterval=5 \
+  -o ServerAliveCountMax=2 \
+  -o ControlMaster=auto \
+  -o "ControlPath=$HOME/.ssh/cm-remote-ws-%C" \
+  -o ControlPersist=120 \
+  -o LogLevel=ERROR \
+  -- "$host" "$remote" < "$agent"

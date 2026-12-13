@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "ewener.remote-workspaces",
+  "name": "Remote Workspaces",
+  "version": "1.0.0",
+  "author": "ewener",
+  "license": "MIT",
+  "description": "Mirrors the Hyprland workspaces of a remote PC over ssh and switches them on click.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "RemoteWorkspaces.qml"
+  },
+  "barWidget": {
+    "displayName": "Remote Workspaces",
+    "description": "Workspaces of the home PC (as shown over VNC); click to switch.",
+    "category": "Compositor",
+    "allowMultiple": true,
+    "defaultSection": "left"
+  }
+}

@@ -1,0 +1,87 @@
+#!/bin/bash
+# remote-pc-surface — keeps the PC's screen up as a chromeless full-screen
+# TigerVNC window on the ThinkBook's "pc" workspace (see hypr/remote-pc.lua).
+#
+# Loop: wait for the PC -> ssh tunnel (local 127.0.0.1:$LOCAL_PORT -> PC's
+# wayvnc at 127.0.0.1:5900) -> vncviewer. When either dies, both go and the
+# loop retries with backoff (5 s doubling to 60 s; back to 5 s after a session
+# that lasted a minute). No notifications, no dialogs; a short log goes to
+# $XDG_STATE_HOME/remote-pc-surface.log (truncated at start).
+#
+# Only one copy runs (flock). Stop it with:  pkill -f remote-pc-surface
+#
+# Env overrides: REMOTE_PC_HOST (ewener@192.168.5.242), REMOTE_PC_PORT (5907)
+
+set -u
+
+HOST="${REMOTE_PC_HOST:-ewener@192.168.5.242}"
+LOCAL_PORT="${REMOTE_PC_PORT:-5907}"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
+LOG="$STATE/remote-pc-surface.log"
+LOCK="${XDG_RUNTIME_DIR:-/tmp}/remote-pc-surface.lock"
+
+mkdir -p "$STATE"
+exec 9>"$LOCK"
+flock -n 9 || { echo "remote-pc-surface already running" >&2; exit 0; }
+: >"$LOG"
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$LOG"; }
+
+SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2
+          -o ExitOnForwardFailure=yes -o LogLevel=ERROR)
+
+tunnel_pid=""
+viewer_pid=""
+cleanup() {
+  [[ -n $viewer_pid ]] && kill "$viewer_pid" 2>/dev/null
+  [[ -n $tunnel_pid ]] && kill "$tunnel_pid" 2>/dev/null
+  wait 2>/dev/null
+}
+trap 'cleanup; exit 0' INT TERM HUP
+trap cleanup EXIT
+
+port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$LOCAL_PORT") 2>/dev/null; }
+
+delay=5
+announced_down=0
+while true; do
+  (( $(stat -c %s "$LOG" 2>/dev/null || echo 0) > 1048576 )) && : >"$LOG"
+  # Cheap reachability check first, so an offline PC costs one ssh attempt
+  # per backoff step and nothing else. Also confirms wayvnc is listening.
+  if ! ssh "${SSH_OPTS[@]}" "$HOST" 'ss -Hltn "sport = :5900" | grep -q .' 2>/dev/null; then
+    (( announced_down )) || log "PC or its wayvnc unreachable; retrying with backoff"
+    announced_down=1
+    sleep "$delay"
+    delay=$(( delay * 2 > 60 ? 60 : delay * 2 ))
+    continue
+  fi
+  announced_down=0
+
+  ssh "${SSH_OPTS[@]}" -N -L "127.0.0.1:$LOCAL_PORT:127.0.0.1:5900" "$HOST" 2>>"$LOG" &
+  tunnel_pid=$!
+  for _ in $(seq 50); do port_open && break; kill -0 "$tunnel_pid" 2>/dev/null || break; sleep 0.1; done
+
+  if port_open; then
+    log "connected; starting viewer"
+    started=$SECONDS
+    # Full screen on the current monitor; Super & co. go to the PC; no
+    # reconnect/alert dialogs (this loop does the reconnecting); F8 = menu.
+    vncviewer "127.0.0.1::$LOCAL_PORT" \
+      -FullScreen=1 -FullScreenMode=Current -FullscreenSystemKeys=1 \
+      -RemoteResize=0 -ReconnectOnError=0 -AlertOnFatalError=0 \
+      -SecurityTypes=None -Shared=1 -MenuKey=F8 \
+      >>"$LOG" 2>&1 &
+    viewer_pid=$!
+    # Whichever ends first ends the session.
+    wait -n "$viewer_pid" "$tunnel_pid" 2>/dev/null
+    log "session ended after $(( SECONDS - started )) s"
+    (( SECONDS - started >= 60 )) && delay=5
+  else
+    log "tunnel did not come up"
+  fi
+
+  cleanup
+  tunnel_pid=""
+  viewer_pid=""
+  sleep "$delay"
+  delay=$(( delay * 2 > 60 ? 60 : delay * 2 ))
+done

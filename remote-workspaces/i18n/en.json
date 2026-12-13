@@ -1,0 +1,7 @@
+{
+  "tooltip.online": "PC · %1 — click a number to switch and show it",
+  "tooltip.offline": "PC offline — retrying (click to retry now)",
+  "tooltip.noHyprland": "PC reachable, but Hyprland is not running",
+  "tooltip.noMonitor": "PC monitor %1 not found",
+  "tooltip.workspace": "Switch PC to workspace %1"
+}
