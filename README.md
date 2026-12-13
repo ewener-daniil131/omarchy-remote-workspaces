@@ -162,7 +162,9 @@ services that are *not* enabled at login (the toggle starts them):
   `lan-mouse`). Its config, `~/.config/lan-mouse/config.toml`, names the other
   machine, its side (`left`/`right`) and its certificate fingerprint; open UDP
   4242 for the LAN only.
-- `shared-clip.service`: `ExecStart=%h/.local/bin/shared-desk clip-watch`.
+- `shared-clip.service` and `shared-layout.service` (the bar's layout indicator
+  ignores lan-mouse's virtual keyboard, so the real keyboards follow its layout).
+  All three unit files are in `thinkbook/systemd/`.
 
 `shared-desk on|off` starts or stops both services here and on the peer.
 Clipboard: every change is sent to the other machine over ssh (text, or images

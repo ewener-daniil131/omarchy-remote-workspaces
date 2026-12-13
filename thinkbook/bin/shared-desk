@@ -9,9 +9,16 @@
 #   shared-desk local on|off|status           this machine only (used via ssh)
 #   shared-desk clip-watch                    service: watch the clipboard
 #   shared-desk clip-recv <mime>              receive a clipboard from the peer
+#   shared-desk layout-watch                  service: mirror lan-mouse's layout
 #
-# "on" starts the user services lan-mouse.service and shared-clip.service
-# here and on the peer; "off" stops them. Neither starts at login.
+# "on" starts the user services lan-mouse.service, shared-clip.service and
+# shared-layout.service here and on the peer; "off" stops them. None starts at
+# login.
+#
+# Layout: keys from the other machine arrive through lan-mouse's virtual
+# keyboard, which the bar's layout indicator ignores. When that keyboard
+# switches layout, the real keyboards here follow, so the indicator (and
+# typing on this machine's own keyboard) match.
 #
 # Clipboard: every change is sent to the peer (text, or an image as PNG).
 # The receiving side remembers a hash of what it got, so the copy it makes
@@ -39,8 +46,8 @@ wayland_env() {
 
 local_ctl() {
   case "$1" in
-    on)     systemctl --user start lan-mouse.service shared-clip.service ;;
-    off)    systemctl --user stop shared-clip.service lan-mouse.service ;;
+    on)     systemctl --user start lan-mouse.service shared-clip.service shared-layout.service ;;
+    off)    systemctl --user stop shared-layout.service shared-clip.service lan-mouse.service ;;
     status) systemctl --user is-active --quiet lan-mouse.service && echo on || echo off ;;
   esac
 }
@@ -82,6 +89,27 @@ clip_recv() {
   wl-copy --type "$mime" <"$tmp" >/dev/null 2>&1
 }
 
+layout_watch() {
+  local rt="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" sig="" d
+  for d in $(ls -1dt "$rt"/hypr/*/ 2>/dev/null); do
+    [[ -S $d/.socket2.sock ]] && { sig=$(basename "$d"); break; }
+  done
+  [[ -n $sig ]] || exit 2
+  export HYPRLAND_INSTANCE_SIGNATURE="$sig"
+  local vk="hl-virtual-keyboard-lan-mouse" line idx
+  socat -U - "UNIX-CONNECT:$rt/hypr/$sig/.socket2.sock" | while read -r line; do
+    [[ $line == "activelayout>>$vk,"* ]] || continue
+    idx=$(hyprctl -j devices | jq --arg v "$vk" 'first(.keyboards[] | select(.name == $v) | .active_layout_index) // empty')
+    [[ $idx =~ ^[0-9]+$ ]] || continue
+    # Only real keyboards with a layout list, and only those not there yet,
+    # so the switch doesn't echo back as another event to act on.
+    hyprctl -j devices | jq -r --argjson i "$idx" '.keyboards[]
+        | select((.name | test("^hl-virtual-keyboard")) | not)
+        | select((.layout | contains(",")) and .active_layout_index != $i) | .name' |
+      while read -r kb; do hyprctl switchxkblayout "$kb" "$idx" >/dev/null; done
+  done
+}
+
 case "${1:-status}" in
   on|off)
     local_ctl "$1"; remote_ctl "$1" ;;
@@ -101,6 +129,8 @@ case "${1:-status}" in
     clip_push ;;
   clip-recv)
     clip_recv "${2:-}" ;;
+  layout-watch)
+    layout_watch ;;
   *)
     echo "usage: shared-desk on|off|toggle|status" >&2; exit 64 ;;
 esac

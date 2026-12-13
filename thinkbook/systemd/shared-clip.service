@@ -1,0 +1,9 @@
+[Unit]
+Description=Shared clipboard with the other machine (shared-desk)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/shared-desk clip-watch
+Restart=on-failure
+RestartSec=3
