@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "ewener.remote-workspaces",
   "name": "Remote Workspaces",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "ewener",
   "license": "MIT",
   "description": "Mirrors the Hyprland workspaces of a remote PC over ssh and switches them on click.",

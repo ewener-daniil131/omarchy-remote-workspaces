@@ -180,6 +180,25 @@ How it works:
   after 2 minutes without a viewer, so no window gets stranded on a screen
   nobody sees.
 
+## Screen edge: the PC as a monitor next to the laptop
+
+The PC stands to the **left** of the laptop's screen. Push the mouse against
+the left edge and hold it there for a moment (0.2 s): the PC slides in and the
+cursor lands at its right edge. Push against the PC's right edge to slide back;
+the cursor lands at the laptop's left edge. Keys follow the screen you're on.
+This works in both modes; in display mode it really is "the PC's extra monitor,
+just left of here".
+
+- Nothing happens while a mouse button is held, so dragging a scrollbar or a
+  window to the edge doesn't throw you to the other screen.
+- After a switch there is a short pause (0.6 s) before the next one.
+- Left, not right, because Hyprland slides a named workspace in from the left;
+  that way the motion matches the edge.
+- `REMOTE_PC_EDGE=right` (in Hyprland's environment) puts it on the right (the
+  slide then goes the other way), `REMOTE_PC_EDGE=off` disables it.
+- It's in `thinkbook/hypr/remote-pc.lua`: a 30 ms timer inside Hyprland reads
+  the cursor position, no extra process.
+
 ## How the bar widget works
 
 - `remote-workspaces/remote-ws` runs on the ThinkBook. It pipes

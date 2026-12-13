@@ -108,3 +108,71 @@ hl.on("monitor.focused", sync)
 hl.on("window.open", sync_soon)
 hl.on("window.destroy", sync_soon)
 hl.on("window.move_to_workspace", sync_soon)
+
+-- Screen-edge switching: the PC behaves like a monitor standing next to the
+-- laptop. Push the mouse against the left edge of the screen and hold it
+-- there for a moment: the PC slides in, with the cursor at its right edge.
+-- Push against the PC's right edge to slide back, with the cursor at the
+-- laptop's left edge. The PC sits on the LEFT because that's the side
+-- Hyprland slides a named workspace in from, so the motion matches.
+--
+-- Nothing happens while a mouse button is held (dragging a scrollbar or a
+-- window to the edge), or when the viewer isn't on the PC workspace.
+-- REMOTE_PC_EDGE: "left" (default), "right" (motion won't match), or "off".
+local EDGE_SIDE = os.getenv("REMOTE_PC_EDGE") or "left"
+local EDGE_TICK_MS = 30
+local EDGE_DWELL_MS = 200      -- how long to press against the edge
+local EDGE_COOLDOWN_MS = 600   -- no new switch right after one
+local BUTTONS = { 272, 273, 274 } -- left, right, middle (evdev codes)
+
+local edge_held = 0
+
+local function pc_workspace_ready()
+  for _, ws in ipairs(hl.get_workspaces() or {}) do
+    if ws.name == PC_WORKSPACE then return (ws.windows or 0) > 0 end
+  end
+  return false
+end
+
+local function button_down()
+  for _, code in ipairs(BUTTONS) do
+    if hl.is_key_down(code) then return true end
+  end
+  return false
+end
+
+local function edge_tick()
+  local mon = hl.get_active_monitor()
+  local pos = hl.get_cursor_pos()
+  if mon == nil or pos == nil then return end
+  local width = mon.width / mon.scale
+  if mon.transform == 1 or mon.transform == 3 then width = mon.height / mon.scale end
+  local left, right = mon.x, mon.x + width - 1
+
+  local ws = mon.active_workspace
+  local on_pc = ws ~= nil and ws.name == PC_WORKSPACE
+  local at_left, at_right = pos.x <= left + 0.5, pos.x >= right - 0.5
+  local toward_pc = (EDGE_SIDE == "left" and at_left) or (EDGE_SIDE == "right" and at_right)
+  local back_home = (EDGE_SIDE == "left" and at_right) or (EDGE_SIDE == "right" and at_left)
+  local pressing = (on_pc and back_home) or (not on_pc and toward_pc)
+
+  if edge_held < 0 then edge_held = math.min(0, edge_held + EDGE_TICK_MS) return end
+  if not pressing or button_down() then edge_held = 0 return end
+  edge_held = edge_held + EDGE_TICK_MS
+  if edge_held < EDGE_DWELL_MS then return end
+  edge_held = -EDGE_COOLDOWN_MS
+
+  if on_pc then
+    leave()
+    local x = (EDGE_SIDE == "left") and left + 2 or right - 2
+    hl.dispatch(hl.dsp.cursor.move({ x = x, y = pos.y }))
+  elseif pc_workspace_ready() then
+    hl.dispatch(hl.dsp.focus({ workspace = "name:" .. PC_WORKSPACE }))
+    local x = (EDGE_SIDE == "left") and right - 2 or left + 2
+    hl.dispatch(hl.dsp.cursor.move({ x = x, y = pos.y }))
+  end
+end
+
+if EDGE_SIDE == "left" or EDGE_SIDE == "right" then
+  hl.timer(edge_tick, { type = "repeat", timeout = EDGE_TICK_MS })
+end
