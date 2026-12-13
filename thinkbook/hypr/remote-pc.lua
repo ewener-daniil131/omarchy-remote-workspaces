@@ -32,15 +32,6 @@ local AREA_SIZE = "1280 774"
 -- ratio, so it fills the whole area under the bar (a 1920x1080 PC gets
 -- stretched ~7% vertically to 1920x1161 physical pixels).
 local REMMINA = "^org\\.remmina\\.Remmina$"
--- The PC's own bar (top 26 px at its scale 1.25 = ~33 of its 1080 rows) is
--- redundant here: the ThinkBook bar already shows the PC's workspaces. So the
--- Remmina window starts a little higher and is a little taller, which slides
--- the PC's bar under the ThinkBook bar (a layer above windows) while the
--- bottom of the picture still lands exactly on the bottom edge:
---   H = 774 * 1080 / (1080 - 33) = 799,  y = 26 + 774 - H = 1
--- Set REMMINA_POS = AREA_POS and REMMINA_SIZE = AREA_SIZE to show it again.
-local REMMINA_POS = "0 1"
-local REMMINA_SIZE = "1280 799"
 -- TigerVNC can't scale, so it floats at the PC's exact resolution right under
 -- the bar instead (1920x1080 / 1.5 = 1280x720), leaving a band at the bottom.
 local TIGERVNC = "^([Vv]ncviewer|TigerVNC)$"
@@ -48,12 +39,12 @@ local TIGERVNC_SIZE = "1280 720"
 
 -- The viewer: on the PC workspace without stealing focus when it (re)connects,
 -- floating at a fixed spot, nothing drawn around it.
-local function viewer_rule(class, size, pos)
+local function viewer_rule(class, size)
   o.window(class, {
     workspace = "name:" .. PC_WORKSPACE .. " silent",
     float = true,
     size = size,
-    move = pos or AREA_POS,
+    move = AREA_POS,
     border_size = 0,
     rounding = 0,
     no_anim = true,
@@ -68,7 +59,7 @@ local function viewer_rule(class, size, pos)
   })
 end
 
-viewer_rule(REMMINA, REMMINA_SIZE, REMMINA_POS)
+viewer_rule(REMMINA, AREA_SIZE)
 viewer_rule(TIGERVNC, TIGERVNC_SIZE)
 
 -- No gaps or borders on the PC workspace either.
