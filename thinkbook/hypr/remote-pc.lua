@@ -1,54 +1,64 @@
 -- Remote PC as a native desktop on the ThinkBook.
 --
--- The PC's screen (wayvnc -> ssh tunnel -> TigerVNC) lives on its own named
--- workspace, "pc", as one borderless, gapless tiled window that fills the space
--- UNDER the ThinkBook bar (not fullscreen), so the bar stays visible while the
--- PC fills the rest. A named workspace stays out of Omarchy's 1-10 row; the
--- remote-workspaces bar widget is its entry point.
+-- The PC's screen (wayvnc -> ssh tunnel -> Remmina, or TigerVNC as a
+-- fallback) lives on its own named workspace, "pc", as one borderless window
+-- that fills the space UNDER the ThinkBook bar (not fullscreen), so the bar
+-- stays visible while the PC fills the rest. A named workspace stays out of
+-- Omarchy's 1-10 row; the remote-workspaces bar widget is its entry point.
 --
 -- While that workspace is shown with the viewer on it, Hyprland switches to a
 -- submap with a single bind, so every other key (Super + 1..0, Super + Enter,
 -- Alt + Tab, ...) falls through to the focused viewer and therefore the PC.
--- The submap alone routes the keys; the viewer does not grab system keys
--- itself (no -FullscreenSystemKeys), which keeps the handover clean.
+-- The submap alone routes the keys; the viewer grabs nothing itself (a
+-- keyboard grab would also swallow the escape key below).
 --
 -- Escape back to the ThinkBook: CTRL + ALT + ESCAPE (to the workspace you
--- came from). F8 opens TigerVNC's own menu (leave full screen, disconnect...).
+-- came from).
 --
 -- Load from ~/.config/hypr/hyprland.lua with: require("hypr.remote-pc")
 
 local PC_WORKSPACE = "pc"
 local SUBMAP = "remote-pc"
-local VIEWER = "^([Vv]ncviewer|TigerVNC)$"
 local ESCAPE_KEYS = "CTRL + ALT + ESCAPE"
 
--- The viewer: on the PC workspace without stealing focus when it (re)connects.
--- It is NOT fullscreen, so the ThinkBook bar stays visible; it floats right
--- under the bar at the PC's exact resolution (see VIEWER_SIZE below).
--- Nothing is drawn around the window.
--- Size/position: TigerVNC can't scale and centres the PC picture, which left a
--- black band between the bar and the PC. So the viewer floats at exactly the
--- PC's resolution, glued to the bottom edge of the bar. Values are logical
--- pixels: PC 1920x1080 on a scale-1.5 panel = 1280x720; the Omarchy bar
--- reserves 26 px at the top (check with: hyprctl monitors -j | grep reserved).
-local VIEWER_SIZE = "1280 720"
-local VIEWER_POS = "0 26"
+-- Geometry, in logical pixels (ThinkBook 1920x1200 panel at scale 1.5 =
+-- 1280x800; the Omarchy bar reserves 26 at the top). Check yours with:
+--   hyprctl monitors -j | jq '.[] | {width, height, scale, reserved}'
+-- Area under the bar = (width / scale) x (height / scale - reserved top).
+local AREA_POS = "0 26"
+local AREA_SIZE = "1280 774"
 
-o.window(VIEWER, {
-  workspace = "name:" .. PC_WORKSPACE .. " silent",
-  float = true,
-  size = VIEWER_SIZE,
-  move = VIEWER_POS,
-  border_size = 0,
-  rounding = 0,
-  no_anim = true,
-  no_blur = true,
-  no_shadow = true,
-  no_dim = true,
-  opacity = "1 override 1 override",
-})
+-- Remmina scales the PC picture to its window without keeping the aspect
+-- ratio, so it fills the whole area under the bar (a 1920x1080 PC gets
+-- stretched ~7% vertically to 1920x1161 physical pixels).
+local REMMINA = "^org\\.remmina\\.Remmina$"
+-- TigerVNC can't scale, so it floats at the PC's exact resolution right under
+-- the bar instead (1920x1080 / 1.5 = 1280x720), leaving a band at the bottom.
+local TIGERVNC = "^([Vv]ncviewer|TigerVNC)$"
+local TIGERVNC_SIZE = "1280 720"
 
--- Belt and braces in case the viewer ever leaves full screen (F8 menu).
+-- The viewer: on the PC workspace without stealing focus when it (re)connects,
+-- floating at a fixed spot, nothing drawn around it.
+local function viewer_rule(class, size)
+  o.window(class, {
+    workspace = "name:" .. PC_WORKSPACE .. " silent",
+    float = true,
+    size = size,
+    move = AREA_POS,
+    border_size = 0,
+    rounding = 0,
+    no_anim = true,
+    no_blur = true,
+    no_shadow = true,
+    no_dim = true,
+    opacity = "1 override 1 override",
+  })
+end
+
+viewer_rule(REMMINA, AREA_SIZE)
+viewer_rule(TIGERVNC, TIGERVNC_SIZE)
+
+-- No gaps or borders on the PC workspace either.
 hl.workspace_rule({
   workspace = "name:" .. PC_WORKSPACE,
   gaps_in = 0,

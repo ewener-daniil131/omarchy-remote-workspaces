@@ -1,25 +1,42 @@
 #!/bin/bash
 # remote-pc-surface — keeps the PC's screen up as a chromeless, borderless
-# TigerVNC window tiled on the ThinkBook's "pc" workspace, filling the space
-# under the bar (see hypr/remote-pc.lua).
+# VNC window on the ThinkBook's "pc" workspace, stretched to fill the whole
+# space under the bar (see hypr/remote-pc.lua).
+#
+# Viewer: Remmina (VNC plugin) when it's installed, because it can scale the
+# picture to the window without keeping the aspect ratio. TigerVNC is the
+# fallback; it can't scale, so it shows the PC 1:1.
 #
 # Loop: wait for the PC -> ssh tunnel (local 127.0.0.1:$LOCAL_PORT -> PC's
-# wayvnc at 127.0.0.1:5900) -> vncviewer. When either dies, both go and the
+# wayvnc at 127.0.0.1:5900) -> viewer. When either dies, both go and the
 # loop retries with backoff (5 s doubling to 60 s; back to 5 s after a session
 # that lasted a minute). No notifications, no dialogs; a short log goes to
 # $XDG_STATE_HOME/remote-pc-surface.log (truncated at start).
 #
 # Only one copy runs (flock). Stop it with:  pkill -f remote-pc-surface
 #
-# Env overrides: REMOTE_PC_HOST (ewener@192.168.5.242), REMOTE_PC_PORT (5907)
+# Env overrides: REMOTE_PC_HOST (ewener@vivobook.lan), REMOTE_PC_PORT (5907),
+#   REMOTE_PC_VIEWER (auto | remmina | vncviewer; auto = remmina if installed)
 
 set -u
 
-HOST="${REMOTE_PC_HOST:-ewener@192.168.5.242}"
+HOST="${REMOTE_PC_HOST:-ewener@vivobook.lan}"
 LOCAL_PORT="${REMOTE_PC_PORT:-5907}"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
 LOG="$STATE/remote-pc-surface.log"
 LOCK="${XDG_RUNTIME_DIR:-/tmp}/remote-pc-surface.lock"
+VIEWER="${REMOTE_PC_VIEWER:-auto}"
+if [[ $VIEWER == auto ]]; then
+  # The VNC plugin also needs libvncserver (an optional dependency of remmina).
+  if command -v remmina >/dev/null && compgen -G "/usr/lib/libvncclient.so*" >/dev/null; then
+    VIEWER=remmina
+  else
+    VIEWER=vncviewer
+  fi
+fi
+# Remmina gets its own config dir, so its settings here never touch (or get
+# changed by) a Remmina you use for anything else.
+RDIR="$STATE/remote-pc-surface"
 
 mkdir -p "$STATE"
 exec 9>"$LOCK"
@@ -39,6 +56,77 @@ cleanup() {
 }
 trap 'cleanup; exit 0' INT TERM HUP
 trap cleanup EXIT
+
+# Remmina setup, rewritten on every start so it can't drift.
+#   Profile: VNC to the tunnel, scaled (scale=1) WITHOUT keeping the aspect
+#   ratio (scaler_expand=1), plain window (viewmode=1), no keyboard grab (the
+#   Hyprland submap routes keys), close quietly on failure (this loop
+#   reconnects), no password (wayvnc has no auth; it's localhost via ssh).
+#   Prefs: no toolbar, no tabs, no tray icon, no news/tips/stats prompts, and
+#   no host key (hostkey=0), so Right Ctrl reaches the PC like every other key.
+write_remmina_config() {
+  mkdir -p "$RDIR/config/remmina"
+  local gtk="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0"
+  [[ -d $gtk && ! -e $RDIR/config/gtk-3.0 ]] && ln -s "$gtk" "$RDIR/config/gtk-3.0"
+  cat >"$RDIR/remote-pc.remmina" <<EOF2
+[remmina]
+name=remote-pc
+protocol=VNC
+server=127.0.0.1:$LOCAL_PORT
+username=
+password=
+colordepth=32
+quality=9
+showcursor=0
+viewonly=0
+disableclipboard=0
+disableserverbell=1
+disablepasswordstoring=1
+disableencryption=1
+scale=1
+scaler_expand=1
+viewmode=1
+keyboard_grab=0
+closeonfailure=1
+disconnect-prompt=0
+window_maximize=0
+enable-autostart=0
+EOF2
+  cat >"$RDIR/config/remmina/remmina.pref" <<EOF2
+[remmina_pref]
+disable_tray_icon=true
+hide_toolbar=true
+hide_connection_toolbar=true
+always_show_tab=false
+fullscreen_toolbar_visibility=2
+toolbar_pin_down=false
+hostkey=0
+save_view_mode=false
+scale_quality=2
+confirm_close=false
+prevent_snap_welcome_message=true
+info_disable_news=true
+info_disable_stats=true
+info_disable_tip=true
+periodic_news_permitted=false
+periodic_usage_stats_permitted=false
+EOF2
+}
+
+start_viewer() {
+  if [[ $VIEWER == remmina ]]; then
+    write_remmina_config
+    XDG_CONFIG_HOME="$RDIR/config" remmina --no-tray-icon -c "$RDIR/remote-pc.remmina" >>"$LOG" 2>&1 &
+  else
+    # TigerVNC can't scale: 1:1, no reconnect/alert dialogs (this loop
+    # reconnects); F8 = its menu.
+    vncviewer "127.0.0.1::$LOCAL_PORT" \
+      -RemoteResize=0 -ReconnectOnError=0 -AlertOnFatalError=0 \
+      -SecurityTypes=None -Shared=1 \
+      >>"$LOG" 2>&1 &
+  fi
+  viewer_pid=$!
+}
 
 port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$LOCAL_PORT") 2>/dev/null; }
 
@@ -62,18 +150,12 @@ while true; do
   for _ in $(seq 50); do port_open && break; kill -0 "$tunnel_pid" 2>/dev/null || break; sleep 0.1; done
 
   if port_open; then
-    log "connected; starting viewer"
+    log "connected; starting $VIEWER"
     started=$SECONDS
-    # Windowed (NOT fullscreen): Hyprland tiles it to fill the space under the
+    # Windowed (NOT fullscreen): hypr/remote-pc.lua floats it under the
     # ThinkBook bar, so the bar stays visible. Key routing to the PC (Super
-    # included) is handled by the submap in hypr/remote-pc.lua, so the viewer
-    # does NOT grab system keys itself. No reconnect/alert dialogs (this loop
-    # reconnects); F8 = TigerVNC menu.
-    vncviewer "127.0.0.1::$LOCAL_PORT" \
-      -RemoteResize=0 -ReconnectOnError=0 -AlertOnFatalError=0 \
-      -SecurityTypes=None -Shared=1 \
-      >>"$LOG" 2>&1 &
-    viewer_pid=$!
+    # included) is the submap's job there; the viewer grabs nothing itself.
+    start_viewer
     # Whichever ends first ends the session.
     wait -n "$viewer_pid" "$tunnel_pid" 2>/dev/null
     log "session ended after $(( SECONDS - started )) s"

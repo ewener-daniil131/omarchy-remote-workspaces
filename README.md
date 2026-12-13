@@ -6,17 +6,18 @@ built for [Omarchy](https://omarchy.org) (Arch + Hyprland, Quickshell bar).
 The remote PC's screen fills its own workspace, under your bar, and the remote PC's
 Hyprland workspaces show up as clickable numbers in your laptop's top bar: one
 click switches the PC and jumps you straight to it. It is built on `wayvnc` on
-the PC, an SSH tunnel, and TigerVNC on the laptop — no extra services installed
-on the PC.
+the PC, an SSH tunnel, and Remmina (or TigerVNC) on the laptop — no extra
+services installed on the PC.
 
 This repo has two parts that work together:
 
 1. **The PC surface.** The PC's screen (wayvnc, then an ssh tunnel, then
-   TigerVNC) fills its own ThinkBook workspace named `pc` as one borderless,
-   gapless window under the bar (not fullscreen — your bar stays visible), so
-   switching there looks like being on the PC. While you're on `pc`, every key goes to
-   the PC, Super shortcuts included. **CTRL + ALT + ESCAPE** brings you back to
-   the ThinkBook. **F8** opens TigerVNC's own menu.
+   Remmina) fills its own ThinkBook workspace named `pc` as one borderless,
+   chromeless window covering everything under the bar (not fullscreen — your
+   bar stays visible), so switching there looks like being on the PC. The
+   picture is scaled to fill that area exactly. While you're on `pc`, every key
+   goes to the PC, Super shortcuts included. **CTRL + ALT + ESCAPE** brings you
+   back to the ThinkBook.
 2. **The bar widget** (`ewener.remote-workspaces`). It shows the PC's
    workspaces in the ThinkBook bar. One click switches the PC to that
    workspace *and* jumps the ThinkBook to `pc`. Clicking the 󰍹 glyph jumps
@@ -35,9 +36,11 @@ ThinkBook bar:  [ 1 2 3 4 5 ]  󰍹 1 2 3 4 5 6 7
   (`ssh <user>@<pc>` with no password prompt).
 - On the PC: `wayvnc` running (serving the session on `127.0.0.1:5900`), plus
   `jq`, `socat` and `hyprctl`.
-- On the laptop: `tigervnc` (`vncviewer`).
+- On the laptop: `remmina` and `libvncserver` (its VNC plugin needs it):
+  `sudo pacman -S --needed remmina libvncserver`. Without them the surface
+  falls back to `tigervnc` (`vncviewer`), which can't scale (see below).
 
-The PC address defaults to `ewener@192.168.5.242`. Set your own with the
+The PC address defaults to `ewener@vivobook.lan`. Set your own with the
 `host` widget setting and the `REMOTE_PC_HOST` env var (see below) — nothing
 else is hard-coded.
 
@@ -75,7 +78,7 @@ cp $S/thinkbook/hypr/remote-pc.lua ~/.config/hypr/remote-pc.lua
 # 5. Check the config, then apply it without logging out
 Hyprland --verify-config -c ~/.config/hypr/hyprland.lua   # should print "config ok"
 hyprctl reload
-pkill -f "5905:127.0.0.1:5900"; pkill -x vncviewer        # stop the old remote-pc tunnel and viewer, if running
+pkill -f "^/bin/bash .*/remote-pc-surface"                 # stop a running surface, if any
 uwsm-app -- remote-pc-surface &                            # starts in the background on workspace "pc"
 ```
 
@@ -94,26 +97,42 @@ line.
      127.0.0.1:5900.
   2. It opens a tunnel, local `127.0.0.1:5907` to the PC's `127.0.0.1:5900`,
      with ExitOnForwardFailure and keepalives of 5 s × 2.
-  3. It starts `vncviewer 127.0.0.1::5907 -FullScreen=1 -FullScreenMode=Current
-     -FullscreenSystemKeys=1 -RemoteResize=0 -ReconnectOnError=0
-     -AlertOnFatalError=0 -SecurityTypes=None -Shared=1 -MenuKey=F8`.
-     The last two flags matter for quiet failures: no error dialogs ever.
+  3. It starts the viewer (below). Neither viewer ever shows an error or
+     reconnect dialog; the loop does the reconnecting.
   4. When the viewer or the tunnel ends, it closes both, and the loop goes
      round again.
 - **Backoff:** 5 s, doubling, up to 60 s. It goes back to 5 s after any
   session that lasted at least a minute. While the PC is offline it logs one
   line, not one per attempt. It sends no notifications. The log is
   `~/.local/state/remote-pc-surface.log`, wiped at start and capped at 1 MB.
-- If you close the viewer through F8 → Exit, it comes back after the backoff.
-  To stop it for real, use `pkill -f remote-pc-surface`.
+- If the viewer gets closed, it comes back after the backoff. To stop it for
+  real, use `pkill -f remote-pc-surface`.
 - The window rule puts the viewer on `name:pc silent`. A reconnect never
   pulls you away from what you're doing on the ThinkBook.
-- **Screen size:** the PC's HDMI-A-1 is 1920×1080 and the ThinkBook panel is
-  1920×1200. With `force_zero_scaling` (Omarchy's default) the picture is
-  1:1 and sharp, with a 60 px black band top and bottom. TigerVNC can't
-  scale.
-- **Keys:** TigerVNC runs under XWayland, and Hyprland has no XWayland
-  keyboard grab. `remote-pc.lua` routes the keys with a submap:
+- **Viewer:** `REMOTE_PC_VIEWER=auto` (default) uses Remmina when `remmina`
+  and `libvncserver` are installed, otherwise TigerVNC. Force one with
+  `REMOTE_PC_VIEWER=remmina` or `=vncviewer`.
+  - **Remmina** runs with its own config dir
+    (`~/.local/state/remote-pc-surface/config`, rewritten on every start), so
+    a Remmina you use for other things is untouched. Profile: VNC to the
+    tunnel, no password, `scale=1` + `scaler_expand=1` (scaled to the window,
+    aspect ratio NOT kept), plain window (`viewmode=1`), `keyboard_grab=0`,
+    `closeonfailure=1`. Prefs: toolbar, tabs and tray icon off, news/tips/
+    stats prompts off, and `hostkey=0` so Right Ctrl isn't eaten as Remmina's
+    host key.
+  - **TigerVNC** (fallback) can't scale. It shows the PC 1:1 right under the
+    bar, with a black band below it.
+- **Screen size:** the ThinkBook panel is 1920×1200 at scale 1.5 = 1280×800
+  logical; the bar reserves 26 at the top, which leaves 1280×774 logical
+  (1920×1161 physical) under it. The PC is 1920×1080, so Remmina stretches it
+  about 7 % vertically to fill that area with no gap at either edge.
+  To fit another panel, scale or bar, change `AREA_POS` / `AREA_SIZE` at the
+  top of `remote-pc.lua`: position `0 <reserved top>`, size
+  `<width/scale> <height/scale - reserved top>`, from
+  `hyprctl monitors -j | jq '.[] | {width, height, scale, reserved}'`.
+  Then `hyprctl reload` and restart the surface.
+- **Keys:** `remote-pc.lua` routes the keys with a submap (the viewer grabs
+  nothing itself; a grab would also swallow the escape key):
   - While `pc` is the active workspace *and* the viewer is on it, Hyprland
     switches to a submap `remote-pc` whose only bind is CTRL + ALT + ESCAPE.
   - Every other key falls through to the viewer, and so to the PC.
@@ -183,7 +202,7 @@ omarchy plugin enable ewener.remote-workspaces
 omarchy bar put ewener.remote-workspaces --after omarchy.workspaces
 
 # 3. Optional settings (shell.json hot-reloads)
-omarchy bar set ewener.remote-workspaces host ewener@192.168.5.242
+omarchy bar set ewener.remote-workspaces host ewener@vivobook.lan
 omarchy bar set ewener.remote-workspaces monitor HDMI-A-1      # pin; default "" = wayvnc's output
 omarchy bar set ewener.remote-workspaces hideWhenOffline true --json
 omarchy bar set ewener.remote-workspaces showIcon false --json
@@ -195,7 +214,7 @@ The same layout entry written by hand in `~/.config/omarchy/shell.json`:
 "left": [
   { "id": "omarchy.menu" },
   { "id": "omarchy.workspaces" },
-  { "id": "ewener.remote-workspaces", "host": "ewener@192.168.5.242", "monitor": "" }
+  { "id": "ewener.remote-workspaces", "host": "ewener@vivobook.lan", "monitor": "" }
 ]
 ```
 
@@ -206,9 +225,9 @@ To remove it: `omarchy plugin disable ewener.remote-workspaces`, then
 
 ```bash
 P=~/.config/omarchy/plugins/remote-workspaces
-bash $P/remote-ws state  ewener@192.168.5.242            # one JSON line
-bash $P/remote-ws watch  ewener@192.168.5.242            # live stream, Ctrl-C to stop
-bash $P/remote-ws switch ewener@192.168.5.242 13 HDMI-A-1  # switch PC HDMI to its slot 3
+bash $P/remote-ws state  ewener@vivobook.lan            # one JSON line
+bash $P/remote-ws watch  ewener@vivobook.lan            # live stream, Ctrl-C to stop
+bash $P/remote-ws switch ewener@vivobook.lan 13 HDMI-A-1  # switch PC HDMI to its slot 3
 ```
 
 ## Files
@@ -259,8 +278,8 @@ worth it as a permanent setup.**
 - **A cheaper alternative if two live screens are wanted:** `wayvnc -a`
   captures *all* real outputs (eDP-1 + HDMI-A-1) as one 3840×1080 desktop,
   which one viewer shows as two side-by-side screens. That needs no headless
-  outputs and no Omarchy state changes, but TigerVNC can't scale it down to
-  the ThinkBook's 1920 px width, so you'd scroll.
+  outputs and no Omarchy state changes; Remmina can scale it down to the
+  ThinkBook's width, but at half size it's hard to read.
 
 The current design (one live surface plus instant switching from the bar)
 gives most of the "native desktops" feel with none of these costs.

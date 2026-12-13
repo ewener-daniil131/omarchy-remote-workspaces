@@ -16,7 +16,7 @@ import qs.Ui
 // "hideWhenOffline": true) and retries with backoff; it never notifies.
 //
 // Settings (shell.json layout entry):
-//   host            "ewener@192.168.5.242"  ssh destination
+//   host            "ewener@vivobook.lan"   ssh destination
 //   monitor         ""                       remote connector; "" = wayvnc's output, else focused
 //   hideWhenOffline false
 //   showIcon        true                     monitor glyph in front of the numbers
@@ -31,7 +31,7 @@ BarWidget {
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   readonly property string host: {
-    var value = String(root.setting("host", "ewener@192.168.5.242"))
+    var value = String(root.setting("host", "ewener@vivobook.lan"))
     return /^[A-Za-z0-9_][A-Za-z0-9._@-]{0,127}$/.test(value) ? value : ""
   }
   readonly property string wantedMonitor: {
