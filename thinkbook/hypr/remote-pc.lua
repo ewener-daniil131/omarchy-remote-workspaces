@@ -52,6 +52,10 @@ local function viewer_rule(class, size)
     no_shadow = true,
     no_dim = true,
     opacity = "1 override 1 override",
+    -- Remmina runs in its own "fullscreen" view mode (the only mode where its
+    -- toolbar can be switched off completely); Hyprland ignores the request,
+    -- so the window stays floating here under the bar instead of covering it.
+    suppress_event = "fullscreen maximize",
   })
 end
 

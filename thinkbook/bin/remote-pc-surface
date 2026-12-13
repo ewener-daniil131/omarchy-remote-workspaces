@@ -59,7 +59,9 @@ trap cleanup EXIT
 
 # Remmina setup, rewritten on every start so it can't drift.
 #   Profile: VNC to the tunnel, scaled (scale=1) WITHOUT keeping the aspect
-#   ratio (scaler_expand=1), plain window (viewmode=1), no keyboard grab (the
+#   ratio (scaler_expand=1), its viewport-fullscreen mode (viewmode=4: the only
+#   mode with no toolbar at all; Hyprland suppresses the actual fullscreen, see
+#   hypr/remote-pc.lua), no keyboard grab (the
 #   Hyprland submap routes keys), close quietly on failure (this loop
 #   reconnects), no password (wayvnc has no auth; it's localhost via ssh).
 #   Prefs: no toolbar, no tabs, no tray icon, no news/tips/stats prompts, and
@@ -85,7 +87,7 @@ disablepasswordstoring=1
 disableencryption=1
 scale=1
 scaler_expand=1
-viewmode=1
+viewmode=4
 keyboard_grab=0
 closeonfailure=1
 disconnect-prompt=0
