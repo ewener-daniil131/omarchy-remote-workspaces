@@ -3,7 +3,7 @@
 Use a second machine's desktops from your laptop without a window in the way —
 built for [Omarchy](https://omarchy.org) (Arch + Hyprland, Quickshell bar).
 
-The remote PC's screen fills its own full-screen workspace, and the remote PC's
+The remote PC's screen fills its own workspace, under your bar, and the remote PC's
 Hyprland workspaces show up as clickable numbers in your laptop's top bar: one
 click switches the PC and jumps you straight to it. It is built on `wayvnc` on
 the PC, an SSH tunnel, and TigerVNC on the laptop — no extra services installed
@@ -12,9 +12,9 @@ on the PC.
 This repo has two parts that work together:
 
 1. **The PC surface.** The PC's screen (wayvnc, then an ssh tunnel, then
-   TigerVNC) fills its own ThinkBook workspace named `pc`. It's full screen,
-   with no borders, gaps or rounded corners, and no animation, so switching
-   there looks like being on the PC. While you're on `pc`, every key goes to
+   TigerVNC) fills its own ThinkBook workspace named `pc` as one borderless,
+   gapless window under the bar (not fullscreen — your bar stays visible), so
+   switching there looks like being on the PC. While you're on `pc`, every key goes to
    the PC, Super shortcuts included. **CTRL + ALT + ESCAPE** brings you back to
    the ThinkBook. **F8** opens TigerVNC's own menu.
 2. **The bar widget** (`ewener.remote-workspaces`). It shows the PC's
@@ -113,8 +113,7 @@ line.
   1:1 and sharp, with a 60 px black band top and bottom. TigerVNC can't
   scale.
 - **Keys:** TigerVNC runs under XWayland, and Hyprland has no XWayland
-  keyboard grab, so `-FullscreenSystemKeys` on its own would let the
-  ThinkBook keep Super. `remote-pc.lua` fixes this:
+  keyboard grab. `remote-pc.lua` routes the keys with a submap:
   - While `pc` is the active workspace *and* the viewer is on it, Hyprland
     switches to a submap `remote-pc` whose only bind is CTRL + ALT + ESCAPE.
   - Every other key falls through to the viewer, and so to the PC.

@@ -1,6 +1,7 @@
 #!/bin/bash
-# remote-pc-surface — keeps the PC's screen up as a chromeless full-screen
-# TigerVNC window on the ThinkBook's "pc" workspace (see hypr/remote-pc.lua).
+# remote-pc-surface — keeps the PC's screen up as a chromeless, borderless
+# TigerVNC window tiled on the ThinkBook's "pc" workspace, filling the space
+# under the bar (see hypr/remote-pc.lua).
 #
 # Loop: wait for the PC -> ssh tunnel (local 127.0.0.1:$LOCAL_PORT -> PC's
 # wayvnc at 127.0.0.1:5900) -> vncviewer. When either dies, both go and the
@@ -63,10 +64,12 @@ while true; do
   if port_open; then
     log "connected; starting viewer"
     started=$SECONDS
-    # Full screen on the current monitor; Super & co. go to the PC; no
-    # reconnect/alert dialogs (this loop does the reconnecting); F8 = menu.
+    # Windowed (NOT fullscreen): Hyprland tiles it to fill the space under the
+    # ThinkBook bar, so the bar stays visible. Key routing to the PC (Super
+    # included) is handled by the submap in hypr/remote-pc.lua, so the viewer
+    # does NOT grab system keys itself. No reconnect/alert dialogs (this loop
+    # reconnects); F8 = TigerVNC menu.
     vncviewer "127.0.0.1::$LOCAL_PORT" \
-      -FullScreen=1 -FullScreenMode=Current -FullscreenSystemKeys=1 \
       -RemoteResize=0 -ReconnectOnError=0 -AlertOnFatalError=0 \
       -SecurityTypes=None -Shared=1 \
       >>"$LOG" 2>&1 &

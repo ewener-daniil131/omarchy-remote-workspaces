@@ -1,15 +1,16 @@
 -- Remote PC as a native desktop on the ThinkBook.
 --
 -- The PC's screen (wayvnc -> ssh tunnel -> TigerVNC) lives on its own named
--- workspace, "pc", chromeless and gapless, so switching there looks like
--- being on the PC. A named workspace stays out of Omarchy's 1-10 row; the
+-- workspace, "pc", as one borderless, gapless tiled window that fills the space
+-- UNDER the ThinkBook bar (not fullscreen), so the bar stays visible while the
+-- PC fills the rest. A named workspace stays out of Omarchy's 1-10 row; the
 -- remote-workspaces bar widget is its entry point.
 --
 -- While that workspace is shown with the viewer on it, Hyprland switches to a
 -- submap with a single bind, so every other key (Super + 1..0, Super + Enter,
--- Alt + Tab, ...) reaches the viewer and therefore the PC. TigerVNC runs under
--- XWayland, and Hyprland has no XWayland keyboard-grab support, so
--- -FullscreenSystemKeys alone would not keep Super away from the ThinkBook.
+-- Alt + Tab, ...) falls through to the focused viewer and therefore the PC.
+-- The submap alone routes the keys; the viewer does not grab system keys
+-- itself (no -FullscreenSystemKeys), which keeps the handover clean.
 --
 -- Escape back to the ThinkBook: CTRL + ALT + ESCAPE (to the workspace you
 -- came from). F8 opens TigerVNC's own menu (leave full screen, disconnect...).
@@ -21,11 +22,12 @@ local SUBMAP = "remote-pc"
 local VIEWER = "^([Vv]ncviewer|TigerVNC)$"
 local ESCAPE_KEYS = "CTRL + ALT + ESCAPE"
 
--- The viewer: on the PC workspace without stealing focus when it (re)connects,
--- full screen, and nothing drawn around or over it.
+-- The viewer: on the PC workspace without stealing focus when it (re)connects.
+-- It is a single tiled window, NOT fullscreen, so Hyprland keeps reserving room
+-- for the bar and the ThinkBook bar stays visible; the viewer fills everything
+-- under it. Nothing is drawn around the window.
 o.window(VIEWER, {
   workspace = "name:" .. PC_WORKSPACE .. " silent",
-  fullscreen = true,
   border_size = 0,
   rounding = 0,
   no_anim = true,
