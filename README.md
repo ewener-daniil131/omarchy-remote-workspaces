@@ -142,14 +142,32 @@ line.
 - `pc` is a *named* workspace. It doesn't take one of the ThinkBook's 1–10
   slots, and Omarchy's own workspace row and monitor-block logic ignore it.
 
-## Two modes: mirror and second monitor
+## Modes: mirror and shared
 
 Right-click the monitor glyph in the bar to switch.
 
-| Mode | Glyph | What you see on the laptop's `pc` workspace |
-|------|-------|---------------------------------------------|
-| **mirror** (default) | 󰍹 | The PC's own screen. |
-| **display** | 󰍺 | An *extra* monitor of the PC, as if the laptop were plugged in over HDMI. |
+| Mode | Glyph | What happens |
+|------|-------|--------------|
+| **mirror** (default) | 󰍹 | The PC's own screen on the laptop's `pc` workspace. |
+| **shared** | 󰍽 | No stream. The machines sit side by side and share one mouse, one keyboard and one clipboard: move the cursor off the screen edge to reach the other machine. |
+| display (not on the toggle) | 󰍺 | An extra monitor of the PC, shown on the `pc` workspace (`remote-pc-mode set display`). |
+
+### Shared mode (`thinkbook/bin/shared-desk`)
+
+Install `shared-desk` on **both** machines (`~/.local/bin`), put the other
+machine's ssh destination in `~/.config/shared-desk/peer`, and add two user
+services that are *not* enabled at login (the toggle starts them):
+
+- `lan-mouse.service`: `ExecStart=/usr/bin/lan-mouse daemon` (package
+  `lan-mouse`). Its config, `~/.config/lan-mouse/config.toml`, names the other
+  machine, its side (`left`/`right`) and its certificate fingerprint; open UDP
+  4242 for the LAN only.
+- `shared-clip.service`: `ExecStart=%h/.local/bin/shared-desk clip-watch`.
+
+`shared-desk on|off` starts or stops both services here and on the peer.
+Clipboard: every change is sent to the other machine over ssh (text, or images
+as PNG, up to 32 MiB). The receiving side remembers what it got, so nothing
+bounces back, and content a password manager marks as secret is never sent.
 
 In display mode the PC gets a virtual output (`RDISP`), sized to the space
 under the laptop's bar at the laptop's scale, so the picture is 1:1 and sharp.
@@ -302,7 +320,8 @@ bash $P/remote-ws switch ewener@vivobook.lan 13 HDMI-A-1  # switch PC HDMI to it
 | `remote-workspaces/remote-ws-agent.sh` | PC (piped via ssh) | State snapshot, event stream, switch |
 | `remote-workspaces/i18n/{en,ru}.json` | ThinkBook | Tooltip strings |
 | `thinkbook/bin/remote-pc-surface` | ThinkBook | Tunnel + chromeless viewer supervisor with backoff |
-| `thinkbook/bin/remote-pc-mode` | ThinkBook | Mirror / second-monitor switch; sets up the PC's virtual output |
+| `thinkbook/bin/remote-pc-mode` | ThinkBook | Mode switch (mirror / shared / display); sets up the PC's virtual output |
+| `thinkbook/bin/shared-desk` | both | Shared mouse/keyboard (lan-mouse) and clipboard sync on/off |
 | `thinkbook/hypr/remote-pc.lua` | ThinkBook | Window/workspace rules, pass-through submap, CTRL+ALT+ESC escape |
 
 ## Feasibility: several PC workspaces live at once (not set up)
