@@ -23,11 +23,22 @@ local VIEWER = "^([Vv]ncviewer|TigerVNC)$"
 local ESCAPE_KEYS = "CTRL + ALT + ESCAPE"
 
 -- The viewer: on the PC workspace without stealing focus when it (re)connects.
--- It is a single tiled window, NOT fullscreen, so Hyprland keeps reserving room
--- for the bar and the ThinkBook bar stays visible; the viewer fills everything
--- under it. Nothing is drawn around the window.
+-- It is NOT fullscreen, so the ThinkBook bar stays visible; it floats right
+-- under the bar at the PC's exact resolution (see VIEWER_SIZE below).
+-- Nothing is drawn around the window.
+-- Size/position: TigerVNC can't scale and centres the PC picture, which left a
+-- black band between the bar and the PC. So the viewer floats at exactly the
+-- PC's resolution, glued to the bottom edge of the bar. Values are logical
+-- pixels: PC 1920x1080 on a scale-1.5 panel = 1280x720; the Omarchy bar
+-- reserves 26 px at the top (check with: hyprctl monitors -j | grep reserved).
+local VIEWER_SIZE = "1280 720"
+local VIEWER_POS = "0 26"
+
 o.window(VIEWER, {
   workspace = "name:" .. PC_WORKSPACE .. " silent",
+  float = true,
+  size = VIEWER_SIZE,
+  move = VIEWER_POS,
   border_size = 0,
   rounding = 0,
   no_anim = true,
